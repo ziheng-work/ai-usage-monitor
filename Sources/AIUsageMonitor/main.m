@@ -21,9 +21,28 @@ static const CGFloat kHUDHeightCompact  = 118.0;
 - (BOOL)canBecomeMainWindow { return NO; }
 @end
 
+@interface DraggableWebView : WKWebView
+@end
+
+@implementation DraggableWebView
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    return YES;
+}
+- (void)mouseDown:(NSEvent *)event {
+    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+    // Reserve top-right corner for the 4 action buttons; everywhere else drags the widget natively
+    BOOL inActionButtons = (p.x >= self.bounds.size.width - 126.0 && p.y >= self.bounds.size.height - 46.0);
+    if (inActionButtons) {
+        [super mouseDown:event];
+    } else {
+        [self.window performWindowDragWithEvent:event];
+    }
+}
+@end
+
 @interface AppDelegate : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate>
 @property (nonatomic, strong) FloatingPanel *panel;
-@property (nonatomic, strong) WKWebView *webView;
+@property (nonatomic, strong) DraggableWebView *webView;
 @property (nonatomic, strong) NSStatusItem *statusItem;
 @property (nonatomic, strong) NSTimer *pollTimer;
 @property (nonatomic, strong) NSMenuItem *toggleVisItem;
@@ -206,7 +225,7 @@ static const CGFloat kHUDHeightCompact  = 118.0;
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
     [cfg.userContentController addScriptMessageHandler:self name:@"hud"];
 
-    self.webView = [[WKWebView alloc] initWithFrame:vfx.bounds configuration:cfg];
+    self.webView = [[DraggableWebView alloc] initWithFrame:vfx.bounds configuration:cfg];
     self.webView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.webView.navigationDelegate = self;
     [self.webView setValue:@NO forKey:@"drawsBackground"];
@@ -229,8 +248,8 @@ static const CGFloat kHUDHeightCompact  = 118.0;
         self.panel.level = NSFloatingWindowLevel;
         self.panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
     } else {
-        // Sits strictly on the desktop wallpaper layer behind all app windows (macOS Desktop Widget behavior)
-        self.panel.level = (NSWindowLevel)(CGWindowLevelForKey(kCGDesktopWindowLevelKey) + 1);
+        // Sits above Finder's desktop icon layer (so clicks & drags work!) yet strictly below all normal app windows
+        self.panel.level = (NSWindowLevel)(CGWindowLevelForKey(kCGDesktopIconWindowLevelKey) + 1);
         self.panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
     }
 }

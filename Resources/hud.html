@@ -397,12 +397,7 @@
     }
   }
 
-  // Native smooth window drag on non-button areas
-  document.getElementById('shell').addEventListener('mousedown', (e) => {
-    if (e.target.closest('button')) return;
-    if (e.button === 0) send('drag');
-  });
-
+  // Native drag is handled synchronously by DraggableWebView in AppKit
   document.getElementById('btn-pin').addEventListener('click', () => send('togglePin'));
   document.getElementById('btn-compact').addEventListener('click', () => send('toggleCompact'));
   document.getElementById('btn-refresh').addEventListener('click', () => send('refresh'));
