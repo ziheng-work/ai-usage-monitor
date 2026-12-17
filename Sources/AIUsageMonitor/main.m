@@ -1,0 +1,371 @@
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+#import "UsageCollector.h"
+
+static NSString * const kPrefOriginX     = @"HUDOriginX";
+static NSString * const kPrefOriginY     = @"HUDOriginY";
+static NSString * const kPrefPinned      = @"HUDPinnedOnTop";
+static NSString * const kPrefCompact     = @"HUDCompactMode";
+static NSString * const kSingleInstNotif = @"com.ziheng.ai-usage-monitor.activate";
+static NSString * const kLaunchAgentId   = @"com.ziheng.ai-usage-monitor";
+
+static const CGFloat kHUDWidth          = 318.0;
+static const CGFloat kHUDHeightFull     = 338.0;
+static const CGFloat kHUDHeightCompact  = 112.0;
+
+@interface FloatingPanel : NSPanel
+@end
+
+@implementation FloatingPanel
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return NO; }
+@end
+
+@interface AppDelegate : NSObject <NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate>
+@property (nonatomic, strong) FloatingPanel *panel;
+@property (nonatomic, strong) WKWebView *webView;
+@property (nonatomic, strong) NSStatusItem *statusItem;
+@property (nonatomic, strong) NSTimer *pollTimer;
+@property (nonatomic, strong) NSMenuItem *toggleVisItem;
+@property (nonatomic, strong) NSMenuItem *pinItem;
+@property (nonatomic, strong) NSMenuItem *compactItem;
+@property (nonatomic, strong) NSMenuItem *loginItem;
+@property (nonatomic, assign) BOOL pinnedOnTop;
+@property (nonatomic, assign) BOOL compactMode;
+@property (nonatomic, assign) BOOL webReady;
+@property (nonatomic, strong) UsageSnapshot *latestSnapshot;
+@end
+
+@implementation AppDelegate
+
+- (NSString *)launchAgentPath {
+    return [NSHomeDirectory() stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"Library/LaunchAgents/%@.plist", kLaunchAgentId]];
+}
+
+- (BOOL)isLaunchAtLoginEnabled {
+    return [[NSFileManager defaultManager] fileExistsAtPath:[self launchAgentPath]];
+}
+
+- (void)toggleLaunchAtLogin:(id)sender {
+    NSString *plistPath = [self launchAgentPath];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if ([self isLaunchAtLoginEnabled]) {
+        [fm removeItemAtPath:plistPath error:nil];
+    } else {
+        NSString *dir = [plistPath stringByDeletingLastPathComponent];
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *execPath = [[NSBundle mainBundle] executablePath];
+        if (execPath.length > 0) {
+            NSDictionary *plist = @{
+                @"Label": kLaunchAgentId,
+                @"ProgramArguments": @[execPath],
+                @"RunAtLoad": @YES,
+                @"KeepAlive": @NO
+            };
+            [plist writeToFile:plistPath atomically:YES];
+        }
+    }
+    [self syncMenuStates];
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    if ([ud objectForKey:kPrefPinned] == nil) {
+        self.pinnedOnTop = YES;
+    } else {
+        self.pinnedOnTop = [ud boolForKey:kPrefPinned];
+    }
+    self.compactMode = [ud boolForKey:kPrefCompact];
+
+    [self setupStatusItem];
+    [self setupFloatingHUD];
+
+    // Listen for second-launch activation requests
+    [[NSDistributedNotificationCenter defaultCenter] addObserver:self
+                                                        selector:@selector(handleActivateNotification:)
+                                                            name:kSingleInstNotif
+                                                          object:nil];
+
+    [self refreshUsageNow:nil];
+    self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:3.0
+                                                      target:self
+                                                    selector:@selector(refreshUsageNow:)
+                                                    userInfo:nil
+                                                     repeats:YES];
+}
+
+- (void)handleActivateNotification:(NSNotification *)note {
+    [self showHUD];
+}
+
+- (void)setupStatusItem {
+    self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+    if (self.statusItem.button) {
+        self.statusItem.button.title = @"AG -- · CX --";
+        self.statusItem.button.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightMedium];
+    }
+
+    NSMenu *menu = [[NSMenu alloc] init];
+
+    self.toggleVisItem = [[NSMenuItem alloc] initWithTitle:@"隐藏桌面浮窗" action:@selector(toggleHUDVisibility:) keyEquivalent:@"h"];
+    self.toggleVisItem.target = self;
+    [menu addItem:self.toggleVisItem];
+
+    self.pinItem = [[NSMenuItem alloc] initWithTitle:@"置顶悬浮（取消则贴合桌面）" action:@selector(togglePinMode:) keyEquivalent:@"p"];
+    self.pinItem.target = self;
+    [menu addItem:self.pinItem];
+
+    self.compactItem = [[NSMenuItem alloc] initWithTitle:@"紧凑模式" action:@selector(toggleCompactMode:) keyEquivalent:@"m"];
+    self.compactItem.target = self;
+    [menu addItem:self.compactItem];
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *refreshItem = [[NSMenuItem alloc] initWithTitle:@"立即刷新" action:@selector(refreshUsageNow:) keyEquivalent:@"r"];
+    refreshItem.target = self;
+    [menu addItem:refreshItem];
+
+    NSMenuItem *resetPosItem = [[NSMenuItem alloc] initWithTitle:@"重置浮窗位置到右上角" action:@selector(resetHUDPosition:) keyEquivalent:@""];
+    resetPosItem.target = self;
+    [menu addItem:resetPosItem];
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    self.loginItem = [[NSMenuItem alloc] initWithTitle:@"开机自动启动" action:@selector(toggleLaunchAtLogin:) keyEquivalent:@""];
+    self.loginItem.target = self;
+    [menu addItem:self.loginItem];
+
+    [menu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *quitItem = [[NSMenuItem alloc] initWithTitle:@"退出 AI 用量监控" action:@selector(terminate:) keyEquivalent:@"q"];
+    [menu addItem:quitItem];
+
+    self.statusItem.menu = menu;
+    [self syncMenuStates];
+}
+
+- (NSRect)defaultHUDFrameForHeight:(CGFloat)h {
+    NSScreen *screen = [NSScreen mainScreen];
+    NSRect vf = screen ? screen.visibleFrame : NSMakeRect(0, 0, 1440, 900);
+    CGFloat x = NSMaxX(vf) - kHUDWidth - 18.0;
+    CGFloat y = NSMaxY(vf) - h - 18.0;
+    return NSMakeRect(x, y, kHUDWidth, h);
+}
+
+- (void)setupFloatingHUD {
+    CGFloat h = self.compactMode ? kHUDHeightCompact : kHUDHeightFull;
+    NSRect frame = [self defaultHUDFrameForHeight:h];
+
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    if ([ud objectForKey:kPrefOriginX] != nil && [ud objectForKey:kPrefOriginY] != nil) {
+        CGFloat savedX = [ud doubleForKey:kPrefOriginX];
+        CGFloat savedY = [ud doubleForKey:kPrefOriginY];
+        NSScreen *screen = [NSScreen mainScreen];
+        if (screen && NSPointInRect(NSMakePoint(savedX + 40, savedY + 40), screen.frame)) {
+            frame.origin = NSMakePoint(savedX, savedY);
+        }
+    }
+
+    NSWindowStyleMask mask = NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel;
+    self.panel = [[FloatingPanel alloc] initWithContentRect:frame
+                                                  styleMask:mask
+                                                    backing:NSBackingStoreBuffered
+                                                      defer:NO];
+    self.panel.delegate = self;
+    self.panel.opaque = NO;
+    self.panel.backgroundColor = [NSColor clearColor];
+    self.panel.hasShadow = YES;
+    self.panel.hidesOnDeactivate = NO;
+    self.panel.releasedWhenClosed = NO;
+    self.panel.appearance = [NSAppearance appearanceNamed:NSAppearanceNameVibrantDark];
+
+    [self applyWindowLevel];
+
+    // Native macOS vibrancy glass backdrop
+    NSVisualEffectView *vfx = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height)];
+    vfx.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    vfx.material = NSVisualEffectMaterialHUDWindow;
+    vfx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    vfx.state = NSVisualEffectStateActive;
+    vfx.wantsLayer = YES;
+    vfx.layer.cornerRadius = 16.0;
+    vfx.layer.masksToBounds = YES;
+
+    WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
+    [cfg.userContentController addScriptMessageHandler:self name:@"hud"];
+
+    self.webView = [[WKWebView alloc] initWithFrame:vfx.bounds configuration:cfg];
+    self.webView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.webView.navigationDelegate = self;
+    [self.webView setValue:@NO forKey:@"drawsBackground"];
+
+    [vfx addSubview:self.webView];
+    self.panel.contentView = vfx;
+
+    NSString *htmlPath = [[NSBundle mainBundle] pathForResource:@"hud" ofType:@"html"];
+    if (htmlPath) {
+        NSURL *fileURL = [NSURL fileURLWithPath:htmlPath];
+        [self.webView loadFileURL:fileURL allowingReadAccessToURL:[fileURL URLByDeletingLastPathComponent]];
+    }
+
+    [self.panel orderFrontRegardless];
+    [self syncMenuStates];
+}
+
+- (void)applyWindowLevel {
+    if (self.pinnedOnTop) {
+        self.panel.level = NSFloatingWindowLevel;
+        self.panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    } else {
+        self.panel.level = kCGDesktopWindowLevel + 1;
+        self.panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary;
+    }
+}
+
+- (void)syncMenuStates {
+    self.toggleVisItem.title = self.panel.isVisible ? @"隐藏桌面浮窗" : @"显示桌面浮窗";
+    self.pinItem.state = self.pinnedOnTop ? NSControlStateValueOn : NSControlStateValueOff;
+    self.compactItem.state = self.compactMode ? NSControlStateValueOn : NSControlStateValueOff;
+    self.loginItem.state = [self isLaunchAtLoginEnabled] ? NSControlStateValueOn : NSControlStateValueOff;
+    [self pushUiStateToWeb];
+}
+
+- (void)pushUiStateToWeb {
+    if (!self.webReady) return;
+    NSString *js = [NSString stringWithFormat:@"window.updateUiState({pinned:%@, compact:%@});",
+                    self.pinnedOnTop ? @"true" : @"false",
+                    self.compactMode ? @"true" : @"false"];
+    [self.webView evaluateJavaScript:js completionHandler:nil];
+}
+
+- (void)pushSnapshotToWeb {
+    if (!self.webReady || !self.latestSnapshot) return;
+    NSData *jsonData = [NSJSONSerialization dataWithJSONObject:self.latestSnapshot.payload options:0 error:nil];
+    if (!jsonData) return;
+    NSString *jsonStr = [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
+    NSString *js = [NSString stringWithFormat:@"window.updateUsageData(%@);", jsonStr];
+    [self.webView evaluateJavaScript:js completionHandler:nil];
+}
+
+- (void)refreshUsageNow:(id)sender {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        UsageSnapshot *snap = [UsageCollector collectSnapshot];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.latestSnapshot = snap;
+            if (self.statusItem.button) {
+                self.statusItem.button.title = snap.menuBarTitle;
+            }
+            [self pushSnapshotToWeb];
+        });
+    });
+}
+
+- (void)showHUD {
+    [self.panel orderFrontRegardless];
+    [self syncMenuStates];
+}
+
+- (void)toggleHUDVisibility:(id)sender {
+    if (self.panel.isVisible) {
+        [self.panel orderOut:nil];
+    } else {
+        [self.panel orderFrontRegardless];
+    }
+    [self syncMenuStates];
+}
+
+- (void)togglePinMode:(id)sender {
+    self.pinnedOnTop = !self.pinnedOnTop;
+    [[NSUserDefaults standardUserDefaults] setBool:self.pinnedOnTop forKey:kPrefPinned];
+    [self applyWindowLevel];
+    [self.panel orderFrontRegardless];
+    [self syncMenuStates];
+}
+
+- (void)toggleCompactMode:(id)sender {
+    self.compactMode = !self.compactMode;
+    [[NSUserDefaults standardUserDefaults] setBool:self.compactMode forKey:kPrefCompact];
+
+    NSRect cur = self.panel.frame;
+    CGFloat newH = self.compactMode ? kHUDHeightCompact : kHUDHeightFull;
+    // Keep top-left corner anchored while resizing height
+    CGFloat topY = NSMaxY(cur);
+    NSRect next = NSMakeRect(cur.origin.x, topY - newH, kHUDWidth, newH);
+    [self.panel setFrame:next display:YES animate:YES];
+    [self saveHUDPosition];
+    [self syncMenuStates];
+}
+
+- (void)resetHUDPosition:(id)sender {
+    CGFloat h = self.compactMode ? kHUDHeightCompact : kHUDHeightFull;
+    NSRect frame = [self defaultHUDFrameForHeight:h];
+    [self.panel setFrame:frame display:YES animate:YES];
+    [self saveHUDPosition];
+    [self.panel orderFrontRegardless];
+    [self syncMenuStates];
+}
+
+- (void)saveHUDPosition {
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    [ud setDouble:self.panel.frame.origin.x forKey:kPrefOriginX];
+    [ud setDouble:self.panel.frame.origin.y forKey:kPrefOriginY];
+}
+
+#pragma mark - NSWindowDelegate
+- (void)windowDidMove:(NSNotification *)notification {
+    [self saveHUDPosition];
+}
+
+#pragma mark - WKNavigationDelegate
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    self.webReady = YES;
+    [self pushUiStateToWeb];
+    [self pushSnapshotToWeb];
+}
+
+#pragma mark - WKScriptMessageHandler
+- (void)userContentController:(WKUserContentController *)userContentController
+      didReceiveScriptMessage:(WKScriptMessage *)message {
+    NSDictionary *body = [message.body isKindOfClass:[NSDictionary class]] ? message.body : nil;
+    NSString *action = body[@"action"];
+    if ([action isEqualToString:@"drag"]) {
+        NSEvent *ev = [NSApp currentEvent];
+        if (ev) [self.panel performWindowDragWithEvent:ev];
+    } else if ([action isEqualToString:@"togglePin"]) {
+        [self togglePinMode:nil];
+    } else if ([action isEqualToString:@"toggleCompact"]) {
+        [self toggleCompactMode:nil];
+    } else if ([action isEqualToString:@"refresh"]) {
+        [self refreshUsageNow:nil];
+    } else if ([action isEqualToString:@"hide"]) {
+        [self.panel orderOut:nil];
+        [self syncMenuStates];
+    }
+}
+
+@end
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        // Single-instance guard: if already running, bring existing HUD to front and exit
+        NSString *bundleId = [[NSBundle mainBundle] bundleIdentifier];
+        if (bundleId.length > 0) {
+            NSArray<NSRunningApplication *> *running = [NSRunningApplication runningApplicationsWithBundleIdentifier:bundleId];
+            if (running.count > 1) {
+                [[NSDistributedNotificationCenter defaultCenter] postNotificationName:kSingleInstNotif
+                                                                               object:nil
+                                                                             userInfo:nil
+                                                                   deliverImmediately:YES];
+                return 0;
+            }
+        }
+
+        NSApplication *app = [NSApplication sharedApplication];
+        [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        AppDelegate *delegate = [[AppDelegate alloc] init];
+        app.delegate = delegate;
+        [app run];
+    }
+    return 0;
+}

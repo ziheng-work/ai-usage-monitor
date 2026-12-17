@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI 用量监控</title>
+<style>
+  :root {
+    --bg-card: rgba(255, 255, 255, 0.055);
+    --bg-card-hover: rgba(255, 255, 255, 0.08);
+    --border-subtle: rgba(255, 255, 255, 0.10);
+    --text-primary: rgba(255, 255, 255, 0.94);
+    --text-secondary: rgba(255, 255, 255, 0.62);
+    --text-muted: rgba(255, 255, 255, 0.42);
+    --ag-accent: #56b4ff;
+    --cx-accent: #34d399;
+    --warn: #fbbf24;
+    --danger: #f87171;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  .shell {
+    width: 100%;
+    height: 100%;
+    padding: 12px 13px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: linear-gradient(155deg, rgba(16, 20, 32, 0.72), rgba(11, 14, 24, 0.82));
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1px 2px;
+    cursor: grab;
+  }
+  .header:active { cursor: grabbing; }
+
+  .title-group {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+    animation: pulse 2.2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.86); }
+  }
+
+  .title {
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: var(--text-primary);
+  }
+
+  .sync-age {
+    font-size: 10px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .icon-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border: none;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+  }
+  .icon-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+  }
+  .icon-btn:active { transform: scale(0.92); }
+  .icon-btn.active {
+    background: rgba(86, 180, 255, 0.22);
+    color: #7cc6ff;
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .brand-pill {
+    width: 3px;
+    height: 12px;
+    border-radius: 2px;
+  }
+  .brand-pill.ag { background: linear-gradient(180deg, #60a5fa, #38bdf8); }
+  .brand-pill.cx { background: linear-gradient(180deg, #34d399, #10b981); }
+
+  .brand-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .badge {
+    font-size: 9.5px;
+    font-weight: 500;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text-secondary);
+    letter-spacing: 0.01em;
+  }
+  .badge.ag {
+    background: rgba(86, 180, 255, 0.14);
+    color: #8fd0ff;
+  }
+  .badge.cx {
+    background: rgba(52, 211, 153, 0.14);
+    color: #6ee7b7;
+  }
+
+  .meter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .meter {
+    display: flex;
+    flex-direction: column;
+    gap: 3.5px;
+  }
+
+  .meter-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .meter-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.84);
+  }
+
+  .meter-right {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .meter-reset {
+    font-size: 9.5px;
+    color: var(--text-muted);
+  }
+
+  .meter-pct {
+    font-size: 12px;
+    font-weight: 700;
+    min-width: 36px;
+    text-align: right;
+  }
+
+  .bar-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.09);
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
+  }
+
+  .card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 5px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 10px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .foot-item strong {
+    color: rgba(255, 255, 255, 0.88);
+    font-weight: 600;
+  }
+
+  .empty-msg {
+    font-size: 11px;
+    color: var(--text-muted);
+    padding: 4px 0;
+  }
+
+  /* Compact Mode */
+  body.compact .shell {
+    padding: 9px 11px 10px;
+    gap: 7px;
+  }
+  body.compact .full-view { display: none; }
+  body:not(.compact) .compact-view { display: none; }
+
+  .compact-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .compact-box {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .compact-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .compact-pct {
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .compact-sub {
+    font-size: 9.5px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+  <div class="shell" id="shell">
+    <div class="header" id="drag-header">
+      <div class="title-group">
+        <span class="live-dot"></span>
+        <span class="title">AI 用量监控</span>
+        <span class="sync-age" id="sync-age">实时</span>
+      </div>
+      <div class="actions">
+        <button class="icon-btn active" id="btn-pin" title="置顶悬浮 / 贴合桌面">📌</button>
+        <button class="icon-btn" id="btn-compact" title="紧凑 / 完整模式">⊟</button>
+        <button class="icon-btn" id="btn-refresh" title="立即刷新">↻</button>
+        <button class="icon-btn" id="btn-hide" title="隐藏到菜单栏">−</button>
+      </div>
+    </div>
+
+    <div class="full-view" style="display:flex; flex-direction:column; gap:10px;">
+      <!-- Antigravity Card -->
+      <div class="card">
+        <div class="card-head">
+          <div class="brand">
+            <span class="brand-pill ag"></span>
+            <span class="brand-name">Antigravity 反重力</span>
+          </div>
+          <span class="badge ag" id="ag-plan">--</span>
+        </div>
+        <div class="meter-list" id="ag-meters">
+          <div class="empty-msg">读取中…</div>
+        </div>
+        <div class="card-foot" id="ag-foot">
+          <span class="foot-item">今日 <strong>--</strong></span>
+          <span class="foot-item">--</span>
+        </div>
+      </div>
+
+      <!-- Codex Card -->
+      <div class="card">
+        <div class="card-head">
+          <div class="brand">
+            <span class="brand-pill cx"></span>
+            <span class="brand-name">Codex</span>
+          </div>
+          <span class="badge cx" id="cx-badge">ChatGPT</span>
+        </div>
+        <div class="meter-list" id="cx-meters">
+          <div class="empty-msg">读取中…</div>
+        </div>
+        <div class="card-foot" id="cx-foot">
+          <span class="foot-item">今日 <strong>--</strong></span>
+          <span class="foot-item">--</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact View -->
+    <div class="compact-view">
+      <div class="compact-grid">
+        <div class="compact-box">
+          <div class="compact-top">
+            <span style="color:#8fd0ff;">反重力</span>
+            <span class="compact-pct" id="c-ag-pct">--</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="c-ag-bar" style="width:0%"></div></div>
+          <div class="compact-sub" id="c-ag-sub">--</div>
+        </div>
+        <div class="compact-box">
+          <div class="compact-top">
+            <span style="color:#6ee7b7;">Codex 5h</span>
+            <span class="compact-pct" id="c-cx-pct">--</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" id="c-cx-bar" style="width:0%"></div></div>
+          <div class="compact-sub" id="c-cx-sub">--</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  let lastData = null;
+
+  function send(action, extra) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hud) {
+      window.webkit.messageHandlers.hud.postMessage(Object.assign({ action }, extra || {}));
+    }
+  }
+
+  // Native smooth window drag on non-button areas
+  document.getElementById('shell').addEventListener('mousedown', (e) => {
+    if (e.target.closest('button')) return;
+    if (e.button === 0) send('drag');
+  });
+
+  document.getElementById('btn-pin').addEventListener('click', () => send('togglePin'));
+  document.getElementById('btn-compact').addEventListener('click', () => send('toggleCompact'));
+  document.getElementById('btn-refresh').addEventListener('click', () => send('refresh'));
+  document.getElementById('btn-hide').addEventListener('click', () => send('hide'));
+
+  function fmtTokens(n) {
+    if (!n || n <= 0) return '0';
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return String(n);
+  }
+
+  function barGradient(remPct, family) {
+    if (remPct <= 15) return 'linear-gradient(90deg, #ef4444, #f87171)';
+    if (remPct <= 35) return 'linear-gradient(90deg, #f59e0b, #fbbf24)';
+    if (family === 'ag') return 'linear-gradient(90deg, #3b82f6, #38bdf8)';
+    return 'linear-gradient(90deg, #10b981, #34d399)';
+  }
+
+  function pctColor(remPct) {
+    if (remPct <= 15) return '#f87171';
+    if (remPct <= 35) return '#fbbf24';
+    return 'rgba(255,255,255,0.95)';
+  }
+
+  function fmtCountdown(resetAt) {
+    if (!resetAt || resetAt <= 0) return '';
+    const now = Date.now() / 1000;
+    const diff = Math.floor(resetAt - now);
+    if (diff <= 0) return '已重置';
+    const days = Math.floor(diff / 86400);
+    const hrs = Math.floor((diff % 86400) / 3600);
+    const mins = Math.floor((diff % 3600) / 60);
+    const secs = diff % 60;
+    if (days > 0) return `${days}天 ${hrs}h`;
+    if (hrs > 0) return `${hrs}h ${mins}m`;
+    if (mins > 0) return `${mins}m ${secs}s`;
+    return `${secs}s`;
+  }
+
+  function fmtClock(epochSec) {
+    if (!epochSec || epochSec <= 0) return '';
+    const d = new Date(epochSec * 1000);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+
+  function fmtAgo(epochSec) {
+    if (!epochSec || epochSec <= 0) return '';
+    const diff = Math.max(0, Math.floor(Date.now() / 1000 - epochSec));
+    if (diff < 10) return '刚刚';
+    if (diff < 60) return `${diff}秒前`;
+    if (diff < 3600) return `${Math.floor(diff / 60)}分钟前`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}小时前`;
+    return `${Math.floor(diff / 86400)}天前`;
+  }
+
+  function renderMeter(label, remPct, resetAt, family, expired) {
+    const clamped = Math.max(0, Math.min(100, Number(remPct) || 0));
+    const cd = expired ? '已重置' : fmtCountdown(resetAt);
+    const clk = (!expired && resetAt > Date.now() / 1000 && (resetAt - Date.now() / 1000) < 86400) ? ` (${fmtClock(resetAt)})` : '';
+    const resetText = cd ? `重置 ${cd}${clk}` : '';
+    return `
+      <div class="meter">
+        <div class="meter-top">
+          <span class="meter-label">${label}</span>
+          <div class="meter-right">
+            <span class="meter-reset">${resetText}</span>
+            <span class="meter-pct" style="color:${pctColor(clamped)}">${clamped % 1 === 0 ? clamped.toFixed(0) : clamped.toFixed(1)}%</span>
+          </div>
+        </div>
+        <div class="bar-track">
+          <div class="bar-fill" style="width:${clamped}%; background:${barGradient(clamped, family)}"></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function render(data) {
+    if (!data) return;
+    lastData = data;
+
+    // Sync age
+    document.getElementById('sync-age').textContent = fmtAgo(data.collectedAt);
+
+    // Antigravity
+    const ag = data.antigravity || {};
+    document.getElementById('ag-plan').textContent = ag.plan || 'Antigravity';
+    const agMeters = document.getElementById('ag-meters');
+    const agFoot = document.getElementById('ag-foot');
+
+    if (!ag.available) {
+      agMeters.innerHTML = `<div class="empty-msg">${ag.status || '暂无数据'}</div>`;
+      agFoot.innerHTML = `<span class="foot-item">等待 Context Monitor</span><span class="foot-item">--</span>`;
+      document.getElementById('c-ag-pct').textContent = '--';
+      document.getElementById('c-ag-bar').style.width = '0%';
+      document.getElementById('c-ag-sub').textContent = '无数据';
+    } else {
+      const pools = ag.pools || [];
+      if (pools.length === 0) {
+        agMeters.innerHTML = `<div class="empty-msg">暂无配额池信息</div>`;
+      } else {
+        agMeters.innerHTML = pools.map(p => renderMeter(p.name, p.remainingPct, p.resetAt, 'ag', false)).join('');
+      }
+      const calls = ag.todayCalls || 0;
+      const toks = fmtTokens(ag.todayTotalTokens || 0);
+      const cost = (ag.todayCostUsd || 0).toFixed(2);
+      agFoot.innerHTML = `
+        <span class="foot-item">今日 <strong>${calls}</strong> 次 · <strong>${toks}</strong> tok</span>
+        <span class="foot-item">≈<strong>$${cost}</strong></span>
+      `;
+
+      // Compact AG
+      const minPool = pools.reduce((acc, p) => (!acc || p.remainingPct < acc.remainingPct) ? p : acc, null);
+      if (minPool) {
+        document.getElementById('c-ag-pct').textContent = `${Math.round(minPool.remainingPct)}%`;
+        document.getElementById('c-ag-pct').style.color = pctColor(minPool.remainingPct);
+        const bar = document.getElementById('c-ag-bar');
+        bar.style.width = `${minPool.remainingPct}%`;
+        bar.style.background = barGradient(minPool.remainingPct, 'ag');
+        document.getElementById('c-ag-sub').textContent = `${minPool.name} · ${fmtCountdown(minPool.resetAt) || '今日 ' + calls + '次'}`;
+      }
+    }
+
+    // Codex
+    const cx = data.codex || {};
+    const cxMeters = document.getElementById('cx-meters');
+    const cxFoot = document.getElementById('cx-foot');
+    const cxBadge = document.getElementById('cx-badge');
+
+    if (!cx.available) {
+      cxBadge.textContent = '离线';
+      cxMeters.innerHTML = `<div class="empty-msg">${cx.status || '暂无数据'}</div>`;
+      cxFoot.innerHTML = `<span class="foot-item">等待 Codex 会话</span><span class="foot-item">--</span>`;
+      document.getElementById('c-cx-pct').textContent = '--';
+      document.getElementById('c-cx-bar').style.width = '0%';
+      document.getElementById('c-cx-sub').textContent = '无数据';
+    } else {
+      cxBadge.textContent = cx.updatedAt ? `活跃 ${fmtAgo(cx.updatedAt)}` : 'ChatGPT';
+      const wins = cx.windows || [];
+      if (wins.length === 0) {
+        cxMeters.innerHTML = `<div class="empty-msg">暂无限额数据</div>`;
+      } else {
+        cxMeters.innerHTML = wins.map(w => renderMeter(w.name, w.remainingPct, w.resetAt, 'cx', w.expired)).join('');
+      }
+      const sess = cx.todaySessions || 0;
+      const toks = fmtTokens(cx.todayTotalTokens || 0);
+      const ctxPct = (cx.contextPct || 0).toFixed(0);
+      cxFoot.innerHTML = `
+        <span class="foot-item">今日 <strong>${sess}</strong> 会话 · <strong>${toks}</strong> tok</span>
+        <span class="foot-item">上下文 <strong>${ctxPct}%</strong></span>
+      `;
+
+      // Compact CX
+      const pri = wins[0];
+      if (pri) {
+        document.getElementById('c-cx-pct').textContent = `${Math.round(pri.remainingPct)}%`;
+        document.getElementById('c-cx-pct').style.color = pctColor(pri.remainingPct);
+        const bar = document.getElementById('c-cx-bar');
+        bar.style.width = `${pri.remainingPct}%`;
+        bar.style.background = barGradient(pri.remainingPct, 'cx');
+        const sec = wins[1];
+        const sub = sec ? `周余 ${Math.round(sec.remainingPct)}% · ${pri.expired ? '已重置' : fmtCountdown(pri.resetAt)}` : (pri.expired ? '已重置' : fmtCountdown(pri.resetAt));
+        document.getElementById('c-cx-sub').textContent = sub;
+      }
+    }
+  }
+
+  window.updateUsageData = function(data) {
+    render(data);
+  };
+
+  window.updateUiState = function(state) {
+    const pinBtn = document.getElementById('btn-pin');
+    const compactBtn = document.getElementById('btn-compact');
+    if (state.pinned) {
+      pinBtn.classList.add('active');
+      pinBtn.title = '当前：置顶悬浮（点击切换为贴合桌面）';
+    } else {
+      pinBtn.classList.remove('active');
+      pinBtn.title = '当前：贴合桌面（点击切换为置顶悬浮）';
+    }
+    if (state.compact) {
+      document.body.classList.add('compact');
+      compactBtn.classList.add('active');
+      compactBtn.textContent = '⊞';
+    } else {
+      document.body.classList.remove('compact');
+      compactBtn.classList.remove('active');
+      compactBtn.textContent = '⊟';
+    }
+  };
+
+  // Tick countdowns every 1 second smoothly
+  setInterval(() => {
+    if (lastData) render(lastData);
+  }, 1000);
+</script>
+</body>
+</html>
