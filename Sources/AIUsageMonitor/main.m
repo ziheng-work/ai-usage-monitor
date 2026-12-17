@@ -4,14 +4,14 @@
 
 static NSString * const kPrefOriginX     = @"HUDOriginX";
 static NSString * const kPrefOriginY     = @"HUDOriginY";
-static NSString * const kPrefPinned      = @"HUDPinnedOnTop";
+static NSString * const kPrefPinned      = @"DesktopWidgetPinnedOnTop";
 static NSString * const kPrefCompact     = @"HUDCompactMode";
 static NSString * const kSingleInstNotif = @"com.ziheng.ai-usage-monitor.activate";
 static NSString * const kLaunchAgentId   = @"com.ziheng.ai-usage-monitor";
 
-static const CGFloat kHUDWidth          = 318.0;
-static const CGFloat kHUDHeightFull     = 338.0;
-static const CGFloat kHUDHeightCompact  = 112.0;
+static const CGFloat kHUDWidth          = 338.0;
+static const CGFloat kHUDHeightFull     = 324.0;
+static const CGFloat kHUDHeightCompact  = 118.0;
 
 @interface FloatingPanel : NSPanel
 @end
@@ -71,11 +71,8 @@ static const CGFloat kHUDHeightCompact  = 112.0;
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
-    if ([ud objectForKey:kPrefPinned] == nil) {
-        self.pinnedOnTop = YES;
-    } else {
-        self.pinnedOnTop = [ud boolForKey:kPrefPinned];
-    }
+    // Default: desktop wallpaper layer (widget mode, NOT floating over windows)
+    self.pinnedOnTop = [ud boolForKey:kPrefPinned];
     self.compactMode = [ud boolForKey:kPrefCompact];
 
     [self setupStatusItem];
@@ -108,15 +105,15 @@ static const CGFloat kHUDHeightCompact  = 112.0;
 
     NSMenu *menu = [[NSMenu alloc] init];
 
-    self.toggleVisItem = [[NSMenuItem alloc] initWithTitle:@"隐藏桌面浮窗" action:@selector(toggleHUDVisibility:) keyEquivalent:@"h"];
+    self.toggleVisItem = [[NSMenuItem alloc] initWithTitle:@"隐藏桌面小组件" action:@selector(toggleHUDVisibility:) keyEquivalent:@"h"];
     self.toggleVisItem.target = self;
     [menu addItem:self.toggleVisItem];
 
-    self.pinItem = [[NSMenuItem alloc] initWithTitle:@"置顶悬浮（取消则贴合桌面）" action:@selector(togglePinMode:) keyEquivalent:@"p"];
+    self.pinItem = [[NSMenuItem alloc] initWithTitle:@"临时置顶悬浮（默认贴合桌面）" action:@selector(togglePinMode:) keyEquivalent:@"p"];
     self.pinItem.target = self;
     [menu addItem:self.pinItem];
 
-    self.compactItem = [[NSMenuItem alloc] initWithTitle:@"紧凑模式" action:@selector(toggleCompactMode:) keyEquivalent:@"m"];
+    self.compactItem = [[NSMenuItem alloc] initWithTitle:@"紧凑尺寸（中号小组件）" action:@selector(toggleCompactMode:) keyEquivalent:@"m"];
     self.compactItem.target = self;
     [menu addItem:self.compactItem];
 
@@ -126,7 +123,7 @@ static const CGFloat kHUDHeightCompact  = 112.0;
     refreshItem.target = self;
     [menu addItem:refreshItem];
 
-    NSMenuItem *resetPosItem = [[NSMenuItem alloc] initWithTitle:@"重置浮窗位置到右上角" action:@selector(resetHUDPosition:) keyEquivalent:@""];
+    NSMenuItem *resetPosItem = [[NSMenuItem alloc] initWithTitle:@"重置小组件位置到桌面右上角" action:@selector(resetHUDPosition:) keyEquivalent:@""];
     resetPosItem.target = self;
     [menu addItem:resetPosItem];
 
@@ -189,7 +186,7 @@ static const CGFloat kHUDHeightCompact  = 112.0;
     vfx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
     vfx.state = NSVisualEffectStateActive;
     vfx.wantsLayer = YES;
-    vfx.layer.cornerRadius = 16.0;
+    vfx.layer.cornerRadius = 22.0;
     vfx.layer.masksToBounds = YES;
 
     WKWebViewConfiguration *cfg = [[WKWebViewConfiguration alloc] init];
@@ -216,15 +213,16 @@ static const CGFloat kHUDHeightCompact  = 112.0;
 - (void)applyWindowLevel {
     if (self.pinnedOnTop) {
         self.panel.level = NSFloatingWindowLevel;
-        self.panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+        self.panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorIgnoresCycle;
     } else {
-        self.panel.level = kCGDesktopWindowLevel + 1;
-        self.panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary;
+        // Sits strictly on the desktop wallpaper layer behind all app windows (macOS Desktop Widget behavior)
+        self.panel.level = (NSWindowLevel)(CGWindowLevelForKey(kCGDesktopWindowLevelKey) + 1);
+        self.panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorIgnoresCycle;
     }
 }
 
 - (void)syncMenuStates {
-    self.toggleVisItem.title = self.panel.isVisible ? @"隐藏桌面浮窗" : @"显示桌面浮窗";
+    self.toggleVisItem.title = self.panel.isVisible ? @"隐藏桌面小组件" : @"显示桌面小组件";
     self.pinItem.state = self.pinnedOnTop ? NSControlStateValueOn : NSControlStateValueOff;
     self.compactItem.state = self.compactMode ? NSControlStateValueOn : NSControlStateValueOff;
     self.loginItem.state = [self isLaunchAtLoginEnabled] ? NSControlStateValueOn : NSControlStateValueOff;

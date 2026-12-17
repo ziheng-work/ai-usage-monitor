@@ -39,11 +39,11 @@ codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
 
 echo "Built: $APP_DIR"
 
-if [ "${1:-}" = "--install-desktop" ]; then
-  DEST="$HOME/Desktop/$APP_NAME"
+if [ "${1:-}" = "--install" ] || [ "${1:-}" = "--install-desktop" ]; then
+  DEST="/Applications/$APP_NAME"
   pkill -f "AIUsageMonitor" 2>/dev/null || true
   sleep 0.3
-  rm -rf "$DEST"
+  rm -rf "$HOME/Desktop/$APP_NAME" "$DEST"
   cp -R "$APP_DIR" "$DEST"
   echo "Installed to: $DEST"
 fi

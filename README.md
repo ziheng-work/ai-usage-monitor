@@ -20,15 +20,15 @@
   - 一键切换 **完整卡片 / 紧凑胶囊模式**（`⊟`）
   - 支持菜单栏一键开启/关闭 **开机自动启动**（`LaunchAgent`）
 
-## 本地编译与安装到桌面
+## 本地编译与安装
 
 需要 macOS（Apple Silicon 或 Intel）与 Xcode Command Line Tools：
 
 ```bash
 git clone https://github.com/ziheng-work/ai-usage-monitor.git
 cd ai-usage-monitor
-./build.sh --install-desktop
-open "$HOME/Desktop/AI用量监控.app"
+./build.sh --install
+open "/Applications/AI用量监控.app"
 ```
 
 ## 隐私与安全
