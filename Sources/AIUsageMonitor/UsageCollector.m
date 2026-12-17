@@ -5,6 +5,15 @@
 
 @implementation UsageCollector
 
++ (NSMutableDictionary<NSString *, NSDictionary *> *)codexFileCache {
+    static NSMutableDictionary<NSString *, NSDictionary *> *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        cache = [NSMutableDictionary dictionary];
+    });
+    return cache;
+}
+
 + (NSDateFormatter *)todayFormatter {
     static NSDateFormatter *fmt = nil;
     static dispatch_once_t onceToken;
@@ -103,7 +112,6 @@
                 @"modelCount": @1
             } mutableCopy];
         } else {
-            // Keep the lowest remainingPct in the pool (most conservative)
             double cur = [existing[@"remainingPct"] doubleValue];
             if (remPct < cur) {
                 existing[@"remainingPct"] = @(round(remPct * 10.0) / 10.0);
@@ -185,8 +193,7 @@
     };
 }
 
-+ (nullable NSDictionary *)extractLastTokenCountFromFile:(NSString *)path {
-    NSData *data = [NSData dataWithContentsOfFile:path];
++ (nullable NSDictionary *)scanLastTokenCountInData:(NSData *)data {
     if (!data || data.length == 0) return nil;
     NSString *content = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
     if (!content) return nil;
@@ -197,6 +204,7 @@
         if (line.length < 20) continue;
         if ([line rangeOfString:@"\"token_count\""].location == NSNotFound) continue;
         NSData *ld = [line dataUsingEncoding:NSUTF8StringEncoding];
+        if (!ld) continue;
         NSDictionary *obj = [NSJSONSerialization JSONObjectWithData:ld options:0 error:nil];
         if (![obj isKindOfClass:[NSDictionary class]]) continue;
         if (![obj[@"type"] isEqualToString:@"event_msg"]) continue;
@@ -205,6 +213,51 @@
         return obj;
     }
     return nil;
+}
+
++ (nullable NSDictionary *)extractLastTokenCountFromFile:(NSString *)path mtime:(NSDate *)mtime size:(unsigned long long)fileSize {
+    NSMutableDictionary *cache = [self codexFileCache];
+    NSDictionary *cached = cache[path];
+    double mtimeSec = mtime ? mtime.timeIntervalSince1970 : 0;
+
+    if (cached &&
+        [cached[@"size"] unsignedLongLongValue] == fileSize &&
+        fabs([cached[@"mtime"] doubleValue] - mtimeSec) < 0.001) {
+        id ev = cached[@"event"];
+        return [ev isKindOfClass:[NSDictionary class]] ? ev : nil;
+    }
+
+    NSDictionary *result = nil;
+    // Fast path: for files > 512 KB, read only the last 512 KB tail first
+    const unsigned long long tailLimit = 512ULL * 1024ULL;
+    if (fileSize > tailLimit) {
+        NSFileHandle *fh = [NSFileHandle fileHandleForReadingAtPath:path];
+        if (fh) {
+            @try {
+                [fh seekToFileOffset:(fileSize - tailLimit)];
+                NSData *tailData = [fh readDataToEndOfFile];
+                result = [self scanLastTokenCountInData:tailData];
+            } @catch (NSException *ex) {
+                result = nil;
+            }
+            [fh closeFile];
+        }
+    }
+    if (!result) {
+        NSData *fullData = [NSData dataWithContentsOfFile:path];
+        result = [self scanLastTokenCountInData:fullData];
+    }
+
+    // Keep cache bounded
+    if (cache.count > 200) {
+        [cache removeAllObjects];
+    }
+    cache[path] = @{
+        @"mtime": @(mtimeSec),
+        @"size": @(fileSize),
+        @"event": result ?: [NSNull null]
+    };
+    return result;
 }
 
 + (NSDictionary *)collectCodex {
@@ -220,10 +273,10 @@
         };
     }
 
-    // Enumerate .jsonl files with their modification dates
+    // Enumerate .jsonl files with mtime and fileSize
     NSMutableArray<NSDictionary *> *files = [NSMutableArray array];
     NSDirectoryEnumerator *en = [fm enumeratorAtURL:[NSURL fileURLWithPath:sessionsDir]
-                         includingPropertiesForKeys:@[NSURLContentModificationDateKey, NSURLIsRegularFileKey]
+                         includingPropertiesForKeys:@[NSURLContentModificationDateKey, NSURLFileSizeKey, NSURLIsRegularFileKey]
                                             options:NSDirectoryEnumerationSkipsHiddenFiles
                                        errorHandler:nil];
     for (NSURL *url in en) {
@@ -232,10 +285,13 @@
         [url getResourceValue:&isReg forKey:NSURLIsRegularFileKey error:nil];
         if (!isReg.boolValue) continue;
         NSDate *mtime = nil;
+        NSNumber *fsize = nil;
         [url getResourceValue:&mtime forKey:NSURLContentModificationDateKey error:nil];
+        [url getResourceValue:&fsize forKey:NSURLFileSizeKey error:nil];
         [files addObject:@{
             @"path": url.path,
-            @"mtime": mtime ?: [NSDate distantPast]
+            @"mtime": mtime ?: [NSDate distantPast],
+            @"size": fsize ?: @0
         }];
     }
 
@@ -283,7 +339,9 @@
 
     for (NSDictionary *f in candidates) {
         NSString *path = f[@"path"];
-        NSDictionary *ev = [self extractLastTokenCountFromFile:path];
+        NSDictionary *ev = [self extractLastTokenCountFromFile:path
+                                                         mtime:f[@"mtime"]
+                                                          size:[f[@"size"] unsignedLongLongValue]];
         if (!ev) continue;
 
         NSDate *evDate = [self parseISO8601:ev[@"timestamp"]] ?: f[@"mtime"];
@@ -369,7 +427,6 @@
     NSDictionary *ag = [self collectAntigravity];
     NSDictionary *cx = [self collectCodex];
 
-    // Menu bar summary: "AG 95% · CX 52%"
     NSString *agStr = @"--";
     if ([ag[@"available"] boolValue]) {
         NSArray *pools = ag[@"pools"];

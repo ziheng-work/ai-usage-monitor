@@ -258,7 +258,12 @@
     padding: 4px 0;
   }
 
-  /* Compact Mode */
+  /* Full & Compact Modes */
+  .full-view {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
   body.compact .shell {
     padding: 9px 11px 10px;
     gap: 7px;
@@ -322,7 +327,7 @@
       </div>
     </div>
 
-    <div class="full-view" style="display:flex; flex-direction:column; gap:10px;">
+    <div class="full-view">
       <!-- Antigravity Card -->
       <div class="card">
         <div class="card-head">
@@ -456,17 +461,34 @@
     return `${Math.floor(diff / 86400)}天前`;
   }
 
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatResetLabel(resetAt, expired) {
+    if (expired) return '已重置';
+    if (!resetAt || resetAt <= 0) return '';
+    const cd = fmtCountdown(resetAt);
+    if (!cd) return '';
+    if (cd === '已重置') return '已重置';
+    const remainingSec = resetAt - Date.now() / 1000;
+    const clk = (remainingSec > 0 && remainingSec < 86400) ? ` (${fmtClock(resetAt)})` : '';
+    return `重置 ${cd}${clk}`;
+  }
+
   function renderMeter(label, remPct, resetAt, family, expired) {
     const clamped = Math.max(0, Math.min(100, Number(remPct) || 0));
-    const cd = expired ? '已重置' : fmtCountdown(resetAt);
-    const clk = (!expired && resetAt > Date.now() / 1000 && (resetAt - Date.now() / 1000) < 86400) ? ` (${fmtClock(resetAt)})` : '';
-    const resetText = cd ? `重置 ${cd}${clk}` : '';
+    const resetText = formatResetLabel(resetAt, expired);
     return `
       <div class="meter">
         <div class="meter-top">
-          <span class="meter-label">${label}</span>
+          <span class="meter-label">${escapeHtml(label)}</span>
           <div class="meter-right">
-            <span class="meter-reset">${resetText}</span>
+            <span class="meter-reset" data-reset-at="${Number(resetAt) || 0}" data-expired="${expired ? '1' : '0'}">${escapeHtml(resetText)}</span>
             <span class="meter-pct" style="color:${pctColor(clamped)}">${clamped % 1 === 0 ? clamped.toFixed(0) : clamped.toFixed(1)}%</span>
           </div>
         </div>
@@ -491,7 +513,7 @@
     const agFoot = document.getElementById('ag-foot');
 
     if (!ag.available) {
-      agMeters.innerHTML = `<div class="empty-msg">${ag.status || '暂无数据'}</div>`;
+      agMeters.innerHTML = `<div class="empty-msg">${escapeHtml(ag.status || '暂无数据')}</div>`;
       agFoot.innerHTML = `<span class="foot-item">等待 Context Monitor</span><span class="foot-item">--</span>`;
       document.getElementById('c-ag-pct').textContent = '--';
       document.getElementById('c-ag-bar').style.width = '0%';
@@ -531,7 +553,7 @@
 
     if (!cx.available) {
       cxBadge.textContent = '离线';
-      cxMeters.innerHTML = `<div class="empty-msg">${cx.status || '暂无数据'}</div>`;
+      cxMeters.innerHTML = `<div class="empty-msg">${escapeHtml(cx.status || '暂无数据')}</div>`;
       cxFoot.innerHTML = `<span class="foot-item">等待 Codex 会话</span><span class="foot-item">--</span>`;
       document.getElementById('c-cx-pct').textContent = '--';
       document.getElementById('c-cx-bar').style.width = '0%';
@@ -592,10 +614,21 @@
     }
   };
 
-  // Tick countdowns every 1 second smoothly
-  setInterval(() => {
-    if (lastData) render(lastData);
-  }, 1000);
+  // Lightweight 1-second timer tick (updates only countdown/age text without rebuilding DOM)
+  function tickTimers() {
+    if (!lastData) return;
+    document.getElementById('sync-age').textContent = fmtAgo(lastData.collectedAt);
+    const cx = lastData.codex || {};
+    if (cx.available && cx.updatedAt) {
+      document.getElementById('cx-badge').textContent = `活跃 ${fmtAgo(cx.updatedAt)}`;
+    }
+    document.querySelectorAll('[data-reset-at]').forEach(el => {
+      const resetAt = Number(el.getAttribute('data-reset-at')) || 0;
+      const expired = el.getAttribute('data-expired') === '1';
+      el.textContent = formatResetLabel(resetAt, expired);
+    });
+  }
+  setInterval(tickTimers, 1000);
 </script>
 </body>
 </html>

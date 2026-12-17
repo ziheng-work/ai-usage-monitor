@@ -33,6 +33,8 @@ static const CGFloat kHUDHeightCompact  = 118.0;
 @property (nonatomic, assign) BOOL pinnedOnTop;
 @property (nonatomic, assign) BOOL compactMode;
 @property (nonatomic, assign) BOOL webReady;
+@property (nonatomic, assign) BOOL isRefreshing;
+@property (nonatomic, strong) dispatch_queue_t collectorQueue;
 @property (nonatomic, strong) UsageSnapshot *latestSnapshot;
 @end
 
@@ -70,6 +72,7 @@ static const CGFloat kHUDHeightCompact  = 118.0;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    self.collectorQueue = dispatch_queue_create("com.ziheng.ai-usage-monitor.collector", DISPATCH_QUEUE_SERIAL);
     NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
     // Default: desktop wallpaper layer (widget mode, NOT floating over windows)
     self.pinnedOnTop = [ud boolForKey:kPrefPinned];
@@ -90,6 +93,13 @@ static const CGFloat kHUDHeightCompact  = 118.0;
                                                     selector:@selector(refreshUsageNow:)
                                                     userInfo:nil
                                                      repeats:YES];
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    [self.pollTimer invalidate];
+    self.pollTimer = nil;
+    [[NSDistributedNotificationCenter defaultCenter] removeObserver:self];
+    [self.webView.configuration.userContentController removeScriptMessageHandlerForName:@"hud"];
 }
 
 - (void)handleActivateNotification:(NSNotification *)note {
@@ -158,9 +168,13 @@ static const CGFloat kHUDHeightCompact  = 118.0;
     if ([ud objectForKey:kPrefOriginX] != nil && [ud objectForKey:kPrefOriginY] != nil) {
         CGFloat savedX = [ud doubleForKey:kPrefOriginX];
         CGFloat savedY = [ud doubleForKey:kPrefOriginY];
-        NSScreen *screen = [NSScreen mainScreen];
-        if (screen && NSPointInRect(NSMakePoint(savedX + 40, savedY + 40), screen.frame)) {
-            frame.origin = NSMakePoint(savedX, savedY);
+        NSPoint probe = NSMakePoint(savedX + 40, savedY + 40);
+        for (NSScreen *scr in [NSScreen screens]) {
+            if (NSPointInRect(probe, scr.visibleFrame)) {
+                frame.origin = NSMakePoint(savedX, savedY);
+                frame = [self clampedFrame:frame onScreen:scr];
+                break;
+            }
         }
     }
 
@@ -246,10 +260,23 @@ static const CGFloat kHUDHeightCompact  = 118.0;
     [self.webView evaluateJavaScript:js completionHandler:nil];
 }
 
+- (NSRect)clampedFrame:(NSRect)frame onScreen:(NSScreen *)screen {
+    if (!screen) return frame;
+    NSRect vf = screen.visibleFrame;
+    if (frame.origin.x < NSMinX(vf) + 8.0) frame.origin.x = NSMinX(vf) + 8.0;
+    if (NSMaxX(frame) > NSMaxX(vf) - 8.0) frame.origin.x = NSMaxX(vf) - frame.size.width - 8.0;
+    if (frame.origin.y < NSMinY(vf) + 8.0) frame.origin.y = NSMinY(vf) + 8.0;
+    if (NSMaxY(frame) > NSMaxY(vf) - 8.0) frame.origin.y = NSMaxY(vf) - frame.size.height - 8.0;
+    return frame;
+}
+
 - (void)refreshUsageNow:(id)sender {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    if (self.isRefreshing) return;
+    self.isRefreshing = YES;
+    dispatch_async(self.collectorQueue, ^{
         UsageSnapshot *snap = [UsageCollector collectSnapshot];
         dispatch_async(dispatch_get_main_queue(), ^{
+            self.isRefreshing = NO;
             self.latestSnapshot = snap;
             if (self.statusItem.button) {
                 self.statusItem.button.title = snap.menuBarTitle;
@@ -287,9 +314,10 @@ static const CGFloat kHUDHeightCompact  = 118.0;
 
     NSRect cur = self.panel.frame;
     CGFloat newH = self.compactMode ? kHUDHeightCompact : kHUDHeightFull;
-    // Keep top-left corner anchored while resizing height
+    // Keep top-left corner anchored while resizing height, clamped to screen visibleFrame
     CGFloat topY = NSMaxY(cur);
     NSRect next = NSMakeRect(cur.origin.x, topY - newH, kHUDWidth, newH);
+    next = [self clampedFrame:next onScreen:(self.panel.screen ?: [NSScreen mainScreen])];
     [self.panel setFrame:next display:YES animate:YES];
     [self saveHUDPosition];
     [self syncMenuStates];
