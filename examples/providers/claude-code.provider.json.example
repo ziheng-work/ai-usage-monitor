@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-code",
+  "name": "Claude Code",
+  "badge": "Max 5x",
+  "accent": "#d97757",
+  "available": true,
+  "updatedAt": 1797483000,
+  "meters": [
+    {
+      "name": "5h 窗口",
+      "remainingPct": 68.0,
+      "resetAt": 1797494000
+    },
+    {
+      "name": "7天周限额",
+      "remainingPct": 84.0,
+      "resetAt": 1797990000
+    }
+  ],
+  "footerLeft": "今日 42 次 · 1.25M tok",
+  "footerRight": "≈$1.85"
+}

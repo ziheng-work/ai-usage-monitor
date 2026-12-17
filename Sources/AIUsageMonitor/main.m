@@ -53,6 +53,7 @@ static const CGFloat kHUDHeightCompact  = 118.0;
 @property (nonatomic, assign) BOOL compactMode;
 @property (nonatomic, assign) BOOL webReady;
 @property (nonatomic, assign) BOOL isRefreshing;
+@property (nonatomic, assign) NSInteger externalProviderCount;
 @property (nonatomic, strong) dispatch_queue_t collectorQueue;
 @property (nonatomic, strong) UsageSnapshot *latestSnapshot;
 @end
@@ -155,6 +156,10 @@ static const CGFloat kHUDHeightCompact  = 118.0;
     NSMenuItem *resetPosItem = [[NSMenuItem alloc] initWithTitle:@"重置小组件位置到桌面右上角" action:@selector(resetHUDPosition:) keyEquivalent:@""];
     resetPosItem.target = self;
     [menu addItem:resetPosItem];
+
+    NSMenuItem *openProvidersItem = [[NSMenuItem alloc] initWithTitle:@"打开第三方 Agent 插件目录…" action:@selector(openProvidersFolder:) keyEquivalent:@""];
+    openProvidersItem.target = self;
+    [menu addItem:openProvidersItem];
 
     [menu addItem:[NSMenuItem separatorItem]];
 
@@ -289,6 +294,18 @@ static const CGFloat kHUDHeightCompact  = 118.0;
     return frame;
 }
 
+- (CGFloat)desiredHUDHeight {
+    if (self.compactMode) return kHUDHeightCompact;
+    CGFloat extra = MIN((CGFloat)self.externalProviderCount, 3.0) * 144.0;
+    return MIN(680.0, kHUDHeightFull + extra);
+}
+
+- (void)openProvidersFolder:(id)sender {
+    NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@".config/ai-usage-monitor/providers"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:dir]];
+}
+
 - (void)refreshUsageNow:(id)sender {
     if (self.isRefreshing) return;
     self.isRefreshing = YES;
@@ -297,6 +314,19 @@ static const CGFloat kHUDHeightCompact  = 118.0;
         dispatch_async(dispatch_get_main_queue(), ^{
             self.isRefreshing = NO;
             self.latestSnapshot = snap;
+            NSArray *ext = [snap.payload[@"providers"] isKindOfClass:[NSArray class]] ? snap.payload[@"providers"] : @[];
+            NSInteger newCount = (NSInteger)ext.count;
+            if (newCount != self.externalProviderCount) {
+                self.externalProviderCount = newCount;
+                if (!self.compactMode && self.panel) {
+                    NSRect cur = self.panel.frame;
+                    CGFloat newH = [self desiredHUDHeight];
+                    NSRect next = NSMakeRect(cur.origin.x, NSMaxY(cur) - newH, kHUDWidth, newH);
+                    next = [self clampedFrame:next onScreen:(self.panel.screen ?: [NSScreen mainScreen])];
+                    [self.panel setFrame:next display:YES animate:YES];
+                    [self saveHUDPosition];
+                }
+            }
             if (self.statusItem.button) {
                 self.statusItem.button.title = snap.menuBarTitle;
             }
@@ -332,7 +362,7 @@ static const CGFloat kHUDHeightCompact  = 118.0;
     [[NSUserDefaults standardUserDefaults] setBool:self.compactMode forKey:kPrefCompact];
 
     NSRect cur = self.panel.frame;
-    CGFloat newH = self.compactMode ? kHUDHeightCompact : kHUDHeightFull;
+    CGFloat newH = [self desiredHUDHeight];
     // Keep top-left corner anchored while resizing height, clamped to screen visibleFrame
     CGFloat topY = NSMaxY(cur);
     NSRect next = NSMakeRect(cur.origin.x, topY - newH, kHUDWidth, newH);
@@ -343,7 +373,7 @@ static const CGFloat kHUDHeightCompact  = 118.0;
 }
 
 - (void)resetHUDPosition:(id)sender {
-    CGFloat h = self.compactMode ? kHUDHeightCompact : kHUDHeightFull;
+    CGFloat h = [self desiredHUDHeight];
     NSRect frame = [self defaultHUDFrameForHeight:h];
     [self.panel setFrame:frame display:YES animate:YES];
     [self saveHUDPosition];

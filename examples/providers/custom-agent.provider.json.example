@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "custom-agent",
+  "name": "你的自定义 Agent（如 Cursor / Kimi / OpenRouter）",
+  "badge": "Pro",
+  "accent": "#a78bfa",
+  "available": true,
+  "updatedAt": 1797483000,
+  "meters": [
+    {
+      "name": "本月快速请求",
+      "remainingPct": 74.5,
+      "resetAt": 1798732800
+    }
+  ],
+  "footerLeft": "今日 26 次 · 310K tok",
+  "footerRight": "剩余 372 / 500"
+}

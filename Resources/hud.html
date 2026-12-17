@@ -263,7 +263,16 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    overflow-y: auto;
+    scrollbar-width: none;
   }
+  .full-view::-webkit-scrollbar { display: none; }
+  .ext-providers {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ext-providers:empty { display: none; }
   body.compact .shell {
     padding: 9px 11px 10px;
     gap: 7px;
@@ -363,6 +372,9 @@
           <span class="foot-item">--</span>
         </div>
       </div>
+
+      <!-- Dynamic External Providers (Claude Code, DeepSeek, Cursor, etc.) -->
+      <div class="ext-providers" id="ext-providers"></div>
     </div>
 
     <!-- Compact View -->
@@ -410,11 +422,17 @@
     return String(n);
   }
 
-  function barGradient(remPct, family) {
+  function safeHexColor(hex, fallback) {
+    return (typeof hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(hex)) ? hex : fallback;
+  }
+
+  function barGradient(remPct, family, customAccent) {
     if (remPct <= 15) return 'linear-gradient(90deg, #ef4444, #f87171)';
     if (remPct <= 35) return 'linear-gradient(90deg, #f59e0b, #fbbf24)';
     if (family === 'ag') return 'linear-gradient(90deg, #3b82f6, #38bdf8)';
-    return 'linear-gradient(90deg, #10b981, #34d399)';
+    if (family === 'cx') return 'linear-gradient(90deg, #10b981, #34d399)';
+    const c = safeHexColor(customAccent, '#a78bfa');
+    return `linear-gradient(90deg, ${c}, ${c}cc)`;
   }
 
   function pctColor(remPct) {
@@ -475,7 +493,7 @@
     return `重置 ${cd}${clk}`;
   }
 
-  function renderMeter(label, remPct, resetAt, family, expired) {
+  function renderMeter(label, remPct, resetAt, family, expired, customAccent) {
     const clamped = Math.max(0, Math.min(100, Number(remPct) || 0));
     const resetText = formatResetLabel(resetAt, expired);
     return `
@@ -488,7 +506,7 @@
           </div>
         </div>
         <div class="bar-track">
-          <div class="bar-fill" style="width:${clamped}%; background:${barGradient(clamped, family)}"></div>
+          <div class="bar-fill" style="width:${clamped}%; background:${barGradient(clamped, family, customAccent)}"></div>
         </div>
       </div>
     `;
@@ -581,6 +599,41 @@
         const sub = sec ? `周余 ${Math.round(sec.remainingPct)}% · ${pri.expired ? '已重置' : fmtCountdown(pri.resetAt)}` : (pri.expired ? '已重置' : fmtCountdown(pri.resetAt));
         document.getElementById('c-cx-sub').textContent = sub;
       }
+    }
+
+    // External Providers (Claude Code, DeepSeek, Cursor, etc.)
+    const extEl = document.getElementById('ext-providers');
+    const providers = Array.isArray(data.providers) ? data.providers : [];
+    if (providers.length === 0) {
+      extEl.innerHTML = '';
+    } else {
+      extEl.innerHTML = providers.map(p => {
+        const accent = safeHexColor(p.accent, '#a78bfa');
+        const meters = Array.isArray(p.meters) ? p.meters : [];
+        const bodyHtml = !p.available
+          ? `<div class="empty-msg">${escapeHtml(p.status || '暂无数据')}</div>`
+          : (meters.length > 0
+              ? meters.map(m => renderMeter(m.name, m.remainingPct, m.resetAt, 'ext', m.expired, accent)).join('')
+              : `<div class="empty-msg">暂无配额项</div>`);
+        const fLeft = p.footerLeft ? escapeHtml(p.footerLeft) : (p.updatedAt ? `更新于 ${fmtAgo(p.updatedAt)}` : '--');
+        const fRight = p.footerRight ? escapeHtml(p.footerRight) : '';
+        return `
+          <div class="card">
+            <div class="card-head">
+              <div class="brand">
+                <span class="brand-pill" style="background:${accent}"></span>
+                <span class="brand-name">${escapeHtml(p.name || p.id || 'Agent')}</span>
+              </div>
+              <span class="badge" style="background:${accent}24; color:${accent}">${escapeHtml(p.badge || 'Custom')}</span>
+            </div>
+            <div class="meter-list">${bodyHtml}</div>
+            <div class="card-foot">
+              <span class="foot-item">${fLeft}</span>
+              <span class="foot-item">${fRight}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
     }
   }
 

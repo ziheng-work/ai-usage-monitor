@@ -423,9 +423,83 @@
     };
 }
 
++ (NSArray<NSDictionary *> *)collectExternalProviders {
+    NSString *home = NSHomeDirectory();
+    NSString *configDir = [home stringByAppendingPathComponent:@".config/ai-usage-monitor"];
+    NSString *providersDir = [configDir stringByAppendingPathComponent:@"providers"];
+    NSFileManager *fm = [NSFileManager defaultManager];
+
+    BOOL isDir = NO;
+    if (![fm fileExistsAtPath:providersDir isDirectory:&isDir] || !isDir) {
+        return @[];
+    }
+
+    NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:providersDir error:nil]
+                                    sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+    if (entries.count == 0) return @[];
+
+    double nowEpoch = [[NSDate date] timeIntervalSince1970];
+    NSMutableArray<NSDictionary *> *result = [NSMutableArray array];
+
+    for (NSString *filename in entries) {
+        if (![filename hasSuffix:@".provider.json"]) continue;
+        NSString *fullPath = [providersDir stringByAppendingPathComponent:filename];
+        NSDictionary *raw = [self readJSONAtPath:fullPath];
+        if (![raw isKindOfClass:[NSDictionary class]]) continue;
+
+        NSString *pid = [raw[@"id"] isKindOfClass:[NSString class]] ? raw[@"id"] : [filename stringByReplacingOccurrencesOfString:@".provider.json" withString:@""];
+        NSString *name = [raw[@"name"] isKindOfClass:[NSString class]] ? raw[@"name"] : pid;
+        NSString *badge = [raw[@"badge"] isKindOfClass:[NSString class]] ? raw[@"badge"] : @"Custom";
+        NSString *accent = [raw[@"accent"] isKindOfClass:[NSString class]] ? raw[@"accent"] : @"#a78bfa";
+        BOOL available = [raw[@"available"] isKindOfClass:[NSNumber class]] ? [raw[@"available"] boolValue] : YES;
+        NSString *status = [raw[@"status"] isKindOfClass:[NSString class]] ? raw[@"status"] : @"";
+        NSString *footerLeft = [raw[@"footerLeft"] isKindOfClass:[NSString class]] ? raw[@"footerLeft"] : @"";
+        NSString *footerRight = [raw[@"footerRight"] isKindOfClass:[NSString class]] ? raw[@"footerRight"] : @"";
+        double updatedAt = [raw[@"updatedAt"] isKindOfClass:[NSNumber class]] ? [raw[@"updatedAt"] doubleValue] : 0;
+
+        if (updatedAt == 0) {
+            NSDictionary *attrs = [fm attributesOfItemAtPath:fullPath error:nil];
+            NSDate *mtime = attrs[NSFileModificationDate];
+            if (mtime) updatedAt = mtime.timeIntervalSince1970;
+        }
+
+        NSMutableArray<NSDictionary *> *meters = [NSMutableArray array];
+        NSArray *rawMeters = [raw[@"meters"] isKindOfClass:[NSArray class]] ? raw[@"meters"] : @[];
+        for (id m in rawMeters) {
+            if (![m isKindOfClass:[NSDictionary class]]) continue;
+            NSString *mName = [m[@"name"] isKindOfClass:[NSString class]] ? m[@"name"] : @"配额";
+            double remPct = [m[@"remainingPct"] isKindOfClass:[NSNumber class]] ? [m[@"remainingPct"] doubleValue] : 0.0;
+            double resetAt = [m[@"resetAt"] isKindOfClass:[NSNumber class]] ? [m[@"resetAt"] doubleValue] : 0.0;
+            BOOL expired = (resetAt > 0 && resetAt <= nowEpoch);
+            double effectiveRem = expired ? 100.0 : MAX(0.0, MIN(100.0, remPct));
+            [meters addObject:@{
+                @"name": mName,
+                @"remainingPct": @(round(effectiveRem * 10.0) / 10.0),
+                @"resetAt": @(resetAt),
+                @"expired": @(expired)
+            }];
+        }
+
+        [result addObject:@{
+            @"id": pid,
+            @"name": name,
+            @"badge": badge,
+            @"accent": accent,
+            @"available": @(available),
+            @"status": status,
+            @"meters": meters,
+            @"footerLeft": footerLeft,
+            @"footerRight": footerRight,
+            @"updatedAt": @(updatedAt)
+        }];
+    }
+    return result;
+}
+
 + (UsageSnapshot *)collectSnapshot {
     NSDictionary *ag = [self collectAntigravity];
     NSDictionary *cx = [self collectCodex];
+    NSArray<NSDictionary *> *ext = [self collectExternalProviders];
 
     NSString *agStr = @"--";
     if ([ag[@"available"] boolValue]) {
@@ -452,7 +526,8 @@
     snap.payload = @{
         @"collectedAt": @([[NSDate date] timeIntervalSince1970]),
         @"antigravity": ag,
-        @"codex": cx
+        @"codex": cx,
+        @"providers": ext
     };
     snap.menuBarTitle = [NSString stringWithFormat:@"AG %@ · CX %@", agStr, cxStr];
     return snap;

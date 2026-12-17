@@ -44,6 +44,7 @@
 | 桌面太大/太小，想随时调位置或换尺寸 | 鼠标按住任意位置**丝滑拖拽并记忆坐标**，支持多显示器与一键切换「完整卡片 / 紧凑模式」 |
 | 担心后台常驻吃 CPU、掉电 | `mtime + fileSize` 增量缓存 + 大文件尾部 512KB 快读，**单次采集 5.9ms，稳态 CPU 0.0%，内存 32 MB** |
 | 担心账号和隐私泄露 | **0 次网络请求**，只读本地已有状态文件与会话日志，不碰任何 API Key、Token 或对话正文 |
+| 以后还想监控 Claude Code、DeepSeek、Cursor | **预留标准 `.provider.json` 扩展接口**，零改源码、丢进目录 3 秒自动多出一张品牌卡片 |
 
 ---
 
@@ -111,6 +112,69 @@ macOS 的桌面其实分好几层：
 
 ---
 
+## 如何接入 Claude Code / DeepSeek / 任意新 Agent（3 步扩展指南）
+
+除了内置的 **Antigravity** 和 **Codex**，小组件预留了通用的 **Provider 插件协议（Schema v1）**——不需要改一行 Objective-C 源码，也不用重新编译，只要往插件目录里放一个 `.provider.json` 文件，3 秒内就会在桌面自动多出一张带自定义品牌色的实时卡片。
+
+![第三方 Agent 接入协议图](docs/plugin-architecture.svg)
+
+### 第 1 步：打开插件目录
+点击 Mac 顶部菜单栏 `AG XX% · CX XX%` → **「打开第三方 Agent 插件目录…」**（路径为 `~/.config/ai-usage-monitor/providers/`）。
+
+### 第 2 步：放入标准 JSON（或跑一次适配器脚本）
+
+#### 方式 A：接入 DeepSeek API 余额（开箱即用脚本）
+仓库里已提供零依赖标准库脚本 [examples/providers/deepseek_sync.py](examples/providers/deepseek_sync.py)，API Key 仅走环境变量，绝不落盘：
+
+```bash
+export DEEPSEEK_API_KEY="sk-你的Key"
+export DEEPSEEK_BUDGET="50"   # 可选：满额基准（用于进度条百分比，默认 50）
+python3 examples/providers/deepseek_sync.py
+```
+
+运行后会自动生成权限为 `0600` 的 `deepseek.provider.json`，桌面小组件 3 秒内自动出现 **DeepSeek API** 靛蓝色卡片（可配合 macOS `crontab` 或 `launchd` 每 5 分钟定时刷新一次）。
+
+#### 方式 B：接入 Claude Code / Cursor / Kimi / 任意自定义 Agent
+只需让你的本地脚本或 Hook 往 `~/.config/ai-usage-monitor/providers/<任意名字>.provider.json` 写入以下标准格式（完整示例见 [examples/providers/](examples/providers/)）：
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "claude-code",
+  "name": "Claude Code",
+  "badge": "Max 5x",
+  "accent": "#d97757",
+  "available": true,
+  "updatedAt": 1797483000,
+  "meters": [
+    { "name": "5h 窗口", "remainingPct": 68.0, "resetAt": 1797494000 },
+    { "name": "7天周限额", "remainingPct": 84.0, "resetAt": 1797990000 }
+  ],
+  "footerLeft": "今日 42 次 · 1.25M tok",
+  "footerRight": "≈$1.85"
+}
+```
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `name` / `badge` | string | 卡片标题与右上角胶囊标签（如 `Claude Code` / `Max 5x`） |
+| `accent` | `#RRGGBB` | 品牌主题色（严格正则校验，防止 CSS 注入） |
+| `meters[].remainingPct` | `0–100` | 剩余百分比（≤35% 自动变琥珀黄，≤15% 自动变告警红） |
+| `meters[].resetAt` | Unix 秒 | 重置时间戳；填 `0` 不显示倒计时，时间一过自动显示「已重置」 |
+| `footerLeft` / `footerRight` | string | 底部左右自定义摘要（调用次数、Token、估算费用、余额等） |
+
+### 第 3 步：自动生效
+保存文件后**无需重启小组件**：
+- 桌面小组件会在 3 秒内自动拉高窗口并渲染新卡片；
+- 删掉对应的 `.provider.json` 文件，卡片会自动收起恢复原高度。
+
+### 隐私与安全边界
+详见 [SECURITY.md](SECURITY.md)：
+- **主程序永远 0 网络请求、不执行外部脚本**：所有第三方接入都通过只读 `.provider.json` 数据快照解耦，彻底杜绝恶意脚本执行；
+- **密钥绝不进仓库**：`.gitignore` 默认屏蔽 `*.env` 与 `*.provider.json`，API Key 只留在你本机的环境变量里，开源仓库里只放脱敏模板与通用代码。
+
+---
+
 ## 30 秒自己编译安装
 
 仅需一台 macOS（Apple Silicon / Intel 均可）以及系统自带的 Xcode Command Line Tools（无需安装几十 GB 的 Xcode.app）：
@@ -142,11 +206,17 @@ ai-usage-monitor/
 │   ├── Info.plist          # macOS App Bundle 配置（LSUIElement 无 Dock 图标）
 │   ├── make_icon.m         # CoreGraphics 原生双环图标生成脚本
 │   └── AppIcon.icns        # 已生成的多分辨率 macOS 应用图标
+├── examples/providers/
+│   ├── claude-code.provider.json.example  # Claude Code 接入模板
+│   ├── deepseek_sync.py                   # DeepSeek API 余额同步脚本（环境变量读取 Key）
+│   └── custom-agent.provider.json.example # Cursor / Kimi / 自定义 Agent 模板
 ├── docs/
 │   ├── widget-full.png     # 完整模式实拍图
 │   ├── widget-compact.png  # 紧凑模式实拍图
-│   └── architecture.svg    # 系统架构图
+│   ├── architecture.svg    # 核心架构图
+│   └── plugin-architecture.svg # 第三方 Agent 接入协议图
 ├── build.sh                # 一键编译、签名并安装到 /Applications/
+├── SECURITY.md             # 隐私与安全边界说明
 └── LICENSE                 # MIT
 ```
 

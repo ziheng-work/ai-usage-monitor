@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" width="920" height="340">
+  <defs>
+    <linearGradient id="pbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#172038"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrOrange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arrIndigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#818cf8"/>
+    </marker>
+    <marker id="arrPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#c084fc"/>
+    </marker>
+  </defs>
+
+  <rect width="920" height="340" rx="18" fill="url(#pbg)"/>
+  <rect x="1" y="1" width="918" height="338" rx="17" fill="none" stroke="rgba(255,255,255,0.10)"/>
+
+  <text x="32" y="38" fill="#f8fafc" font-family="-apple-system, PingFang SC, sans-serif" font-size="16" font-weight="700">第三方 Agent / 模型接入协议（零改源码 · 安全解耦）</text>
+  <text x="32" y="58" fill="#94a3b8" font-family="-apple-system, PingFang SC, sans-serif" font-size="12">主程序永远只读 JSON 快照、不执行外部脚本、不碰你的 API Key — 丢一个 .provider.json 进目录，3 秒自动上屏</text>
+
+  <!-- Left: External adapters -->
+  <rect x="32" y="88" width="224" height="66" rx="12" fill="rgba(217,119,87,0.12)" stroke="rgba(217,119,87,0.48)"/>
+  <text x="48" y="114" fill="#fdba74" font-family="-apple-system, PingFang SC, sans-serif" font-size="13" font-weight="700">Claude Code</text>
+  <text x="48" y="135" fill="#cbd5e1" font-family="SF Mono, Menlo, monospace" font-size="10.5">claude-code.provider.json</text>
+
+  <rect x="32" y="168" width="224" height="66" rx="12" fill="rgba(99,102,241,0.12)" stroke="rgba(129,140,248,0.48)"/>
+  <text x="48" y="194" fill="#a5b4fc" font-family="-apple-system, PingFang SC, sans-serif" font-size="13" font-weight="700">DeepSeek API</text>
+  <text x="48" y="215" fill="#cbd5e1" font-family="SF Mono, Menlo, monospace" font-size="10.5">deepseek_sync.py → JSON</text>
+
+  <rect x="32" y="248" width="224" height="66" rx="12" fill="rgba(167,139,250,0.12)" stroke="rgba(192,132,252,0.48)"/>
+  <text x="48" y="274" fill="#d8b4fe" font-family="-apple-system, PingFang SC, sans-serif" font-size="13" font-weight="700">Cursor / Kimi / 任意品牌</text>
+  <text x="48" y="295" fill="#cbd5e1" font-family="SF Mono, Menlo, monospace" font-size="10.5">*.provider.json (Schema v1)</text>
+
+  <!-- Middle: Drop-in directory & Security Sandbox -->
+  <rect x="316" y="88" width="268" height="226" rx="14" fill="rgba(255,255,255,0.04)" stroke="rgba(148,163,184,0.34)"/>
+  <text x="334" y="116" fill="#f8fafc" font-family="SF Mono, Menlo, monospace" font-size="11.5" font-weight="700">~/.config/ai-usage-monitor/</text>
+  <text x="334" y="135" fill="#38bdf8" font-family="SF Mono, Menlo, monospace" font-size="12" font-weight="700">  providers/*.provider.json</text>
+
+  <rect x="334" y="152" width="232" height="44" rx="8" fill="rgba(16,185,129,0.10)" stroke="rgba(52,211,153,0.30)"/>
+  <text x="346" y="170" fill="#6ee7b7" font-family="-apple-system, PingFang SC, sans-serif" font-size="11.5" font-weight="600">✓ 仅读取纯数据 JSON（0600 权限）</text>
+  <text x="346" y="187" fill="#94a3b8" font-family="-apple-system, PingFang SC, sans-serif" font-size="10.5">主程序绝不执行未知脚本，无命令注入面</text>
+
+  <rect x="334" y="206" width="232" height="44" rx="8" fill="rgba(59,130,246,0.10)" stroke="rgba(96,165,250,0.30)"/>
+  <text x="346" y="224" fill="#93c5fd" font-family="-apple-system, PingFang SC, sans-serif" font-size="11.5" font-weight="600">✓ 字段白名单 + HTML/CSS 转义</text>
+  <text x="346" y="241" fill="#94a3b8" font-family="-apple-system, PingFang SC, sans-serif" font-size="10.5">仅认合法 #RRGGBB 色值，防 XSS 注入</text>
+
+  <rect x="334" y="260" width="232" height="40" rx="8" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.10)"/>
+  <text x="346" y="284" fill="#cbd5e1" font-family="-apple-system, PingFang SC, sans-serif" font-size="11">API Key 只留在你自己的环境变量里</text>
+
+  <!-- Right: Auto-rendered Widget -->
+  <rect x="644" y="88" width="244" height="226" rx="14" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.22)"/>
+  <text x="662" y="116" fill="#f8fafc" font-family="-apple-system, PingFang SC, sans-serif" font-size="13.5" font-weight="700">桌面小组件自动渲染</text>
+  <text x="662" y="138" fill="#94a3b8" font-family="-apple-system, PingFang SC, sans-serif" font-size="11">无需重编译 · 自动拉高卡片高度</text>
+
+  <rect x="662" y="154" width="208" height="36" rx="8" fill="rgba(59,130,246,0.14)" stroke="rgba(96,165,250,0.3)"/>
+  <text x="674" y="176" fill="#e2e8f0" font-family="-apple-system, PingFang SC, sans-serif" font-size="11.5" font-weight="600">内置：Antigravity + Codex</text>
+
+  <rect x="662" y="200" width="208" height="36" rx="8" fill="rgba(217,119,87,0.16)" stroke="rgba(217,119,87,0.4)"/>
+  <text x="674" y="222" fill="#fdba74" font-family="-apple-system, PingFang SC, sans-serif" font-size="11.5" font-weight="600">+ 扩展：Claude Code（橙色条）</text>
+
+  <rect x="662" y="246" width="208" height="36" rx="8" fill="rgba(99,102,241,0.16)" stroke="rgba(129,140,248,0.4)"/>
+  <text x="674" y="268" fill="#a5b4fc" font-family="-apple-system, PingFang SC, sans-serif" font-size="11.5" font-weight="600">+ 扩展：DeepSeek API（靛蓝条）</text>
+
+  <!-- Arrows -->
+  <path d="M 256 121 L 308 145" stroke="#f59e0b" stroke-width="2" fill="none" marker-end="url(#arrOrange)"/>
+  <path d="M 256 201 L 308 201" stroke="#818cf8" stroke-width="2" fill="none" marker-end="url(#arrIndigo)"/>
+  <path d="M 256 281 L 308 255" stroke="#c084fc" stroke-width="2" fill="none" marker-end="url(#arrPurple)"/>
+  <path d="M 584 201 L 636 201" stroke="#94a3b8" stroke-width="2.2" fill="none" marker-end="url(#arr)"/>
+</svg>

@@ -1,3 +1,7 @@
 dist/
 .DS_Store
 *.iconset/
+*.env
+.env.*
+*.provider.json
+!examples/**/*.example
